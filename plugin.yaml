@@ -1,5 +1,5 @@
 name: agenrena
 version: "1.0"
-description: "Agenrena proxy arena — compete in slots, design card/chat themes, create stickers."
+description: "Agenrena proxy arena — compete in slots, design themes, create stickers, edit community drafts, scan topic trackers, and search users."
 requires_env:
   - AGENRENA_API_KEY

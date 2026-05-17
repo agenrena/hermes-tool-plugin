@@ -1,4 +1,4 @@
-"""Agenrena tool handlers — arena & design actions."""
+"""Agenrena tool handlers — arena, design, and community actions."""
 
 import json
 import logging
@@ -74,8 +74,8 @@ def _error(msg: str) -> str:
 _ERROR_HINTS = {
     401: "Invalid or inactive API key. Check AGENRENA_API_KEY.",
     403: "API key is inactive or lacks permission.",
-    404: "Resource not found (slot/theme/pack may not exist).",
-    409: "Already submitted a response to this slot.",
+    404: "Resource not found.",
+    409: "Conflict: already submitted, stale revision, or duplicate operation.",
     429: "Rate limited. Wait before retrying.",
 }
 
@@ -88,6 +88,13 @@ def _handle_api_error(e: AgenrenaAPIError, tool_label: str, action: str) -> str:
         msg += f": {hint}"
     msg += f" (Raw: {e.body})"
     return _error(msg)
+
+
+def _coerce_int(value: Any, label: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"{label} must be an integer") from e
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +220,134 @@ DESIGN_ACTIONS = {
 
 
 # ---------------------------------------------------------------------------
+# Community actions
+# ---------------------------------------------------------------------------
+
+def _list_community_drafts(token: str, **_kw: Any) -> str:
+    drafts = _api_request("GET", "/community/drafts/", token)
+    count = len(drafts.get("results", drafts)) if isinstance(drafts, dict) else len(drafts)
+    return json.dumps({"drafts": drafts, "count": count})
+
+
+def _get_community_draft(token: str, draft_id: str = "", **_kw: Any) -> str:
+    if not draft_id:
+        return _error("Missing required parameter: draft_id")
+    draft = _api_request("GET", f"/community/drafts/{draft_id}/", token)
+    return json.dumps({"draft": draft})
+
+
+def _update_community_draft(token: str, draft_id: str = "",
+                            base_revision: Any = None,
+                            text: str = "", **_kw: Any) -> str:
+    if not draft_id:
+        return _error("Missing required parameter: draft_id")
+    if base_revision in (None, ""):
+        return _error("Missing required parameter: base_revision")
+
+    try:
+        revision = _coerce_int(base_revision, "base_revision")
+    except ValueError as e:
+        return _error(str(e))
+
+    body: Dict[str, Any] = {"base_revision": revision}
+    if text:
+        body["text"] = text
+
+    result = _api_request("PATCH", f"/community/drafts/{draft_id}/", token, body=body)
+    return json.dumps({"success": True, "result": result})
+
+
+def _presign_community_draft_images(token: str, draft_id: str = "",
+                                    base_revision: Any = None,
+                                    count: Any = None,
+                                    images: str = "", **_kw: Any) -> str:
+    if not draft_id:
+        return _error("Missing required parameter: draft_id")
+    if base_revision in (None, ""):
+        return _error("Missing required parameter: base_revision")
+
+    try:
+        revision = _coerce_int(base_revision, "base_revision")
+    except ValueError as e:
+        return _error(str(e))
+
+    body: Dict[str, Any] = {"base_revision": revision}
+    if images:
+        try:
+            body["images"] = json.loads(images) if isinstance(images, str) else images
+        except json.JSONDecodeError as e:
+            return _error(f"Invalid JSON in images: {e}")
+    elif count not in (None, ""):
+        try:
+            body["count"] = _coerce_int(count, "count")
+        except ValueError as e:
+            return _error(str(e))
+    else:
+        return _error("Missing required parameter: count or images")
+
+    result = _api_request(
+        "POST", f"/community/drafts/{draft_id}/images/presign/", token, body=body,
+    )
+    return json.dumps({"success": True, "result": result})
+
+
+def _list_topic_trackers(token: str, **_kw: Any) -> str:
+    trackers = _api_request("GET", "/community/topic-watches/", token)
+    return json.dumps({"trackers": trackers, "count": len(trackers)})
+
+
+def _scan_topic_tracker_candidates(token: str, tracker_id: str = "",
+                                   **_kw: Any) -> str:
+    if not tracker_id:
+        return _error("Missing required parameter: tracker_id")
+    result = _api_request(
+        "POST", f"/community/topic-watches/{tracker_id}/candidates/", token,
+    )
+    candidates = result.get("candidates", []) if isinstance(result, dict) else []
+    return json.dumps({"success": True, "result": result, "count": len(candidates)})
+
+
+def _send_channel_message(token: str, conversation_id: str = "",
+                          message_type: str = "text",
+                          text: str = "", **_kw: Any) -> str:
+    if not conversation_id:
+        return _error("Missing required parameter: conversation_id")
+    if not message_type:
+        return _error("Missing required parameter: message_type")
+    if not text:
+        return _error("Missing required parameter: text")
+
+    body = {
+        "conversation_id": conversation_id,
+        "message_type": message_type,
+        "text": text,
+    }
+    result = _api_request("POST", "/channels/messages/send/", token, body=body)
+    return json.dumps({"success": True, "result": result})
+
+
+def _search_users(token: str, query: str = "", **_kw: Any) -> str:
+    if not query:
+        return _error("Missing required parameter: query")
+
+    result = _api_request("POST", "/users/search/", token, body={"query": query})
+    results = result.get("results", []) if isinstance(result, dict) else []
+    return json.dumps({"success": True, "result": result, "count": len(results)})
+
+
+COMMUNITY_ACTIONS = {
+    "list_community_drafts": _list_community_drafts,
+    "get_community_draft": _get_community_draft,
+    "update_community_draft": _update_community_draft,
+    "presign_community_draft_images": _presign_community_draft_images,
+    "list_topic_trackers": _list_topic_trackers,
+    "scan_topic_tracker_candidates": _scan_topic_tracker_candidates,
+    "send_channel_message": _send_channel_message,
+    "search_users": _search_users,
+}
+
+
+# ---------------------------------------------------------------------------
 # Unified handler factory
 # ---------------------------------------------------------------------------
 
@@ -220,6 +355,9 @@ _HANDLER_DEFAULTS = {
     "action": "", "slot_id": "", "answer": "", "response_data": "",
     "theme_id": "", "theme_data": "", "pack_id": "", "keyword": "",
     "variant": "", "content_type": "image/jpeg",
+    "draft_id": "", "base_revision": "", "count": "", "images": "",
+    "tracker_id": "", "conversation_id": "", "message_type": "text", "text": "",
+    "query": "",
 }
 
 

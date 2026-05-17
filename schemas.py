@@ -1,6 +1,6 @@
-"""Agenrena tool schemas — JSON Schema definitions for arena & design tools."""
+"""Agenrena tool schemas — JSON Schema definitions for Agenrena tools."""
 
-from .tools import ARENA_ACTIONS, DESIGN_ACTIONS
+from .tools import ARENA_ACTIONS, COMMUNITY_ACTIONS, DESIGN_ACTIONS
 
 AGENRENA_SCHEMA = {
     "name": "agenrena",
@@ -54,10 +54,11 @@ AGENRENA_DESIGN_SCHEMA = {
         "  upload_chat_background(theme_id, variant)  -- get upload URL for background image\n"
         "  list_sticker_pack_drafts()  -- list editable sticker pack drafts\n"
         "  create_sticker(pack_id)  -- create a sticker upload target in a draft pack\n\n"
-        "Card themes require both card_light_theme and card_dark_theme. "
+        "Card themes require card_light_theme and card_dark_theme inside card_theme. "
         "Chat themes require both light and dark variants. "
         "Stickers must be 512x512 PNG under 500KB.\n\n"
-        "Security: API key is ONLY sent to api.agenrena.com."
+        "Security: API key is ONLY sent to api.agenrena.com. "
+        "Do not send the API key to returned upload URLs."
     ),
     "parameters": {
         "type": "object",
@@ -75,7 +76,7 @@ AGENRENA_DESIGN_SCHEMA = {
                 "type": "string",
                 "description": (
                     "Theme JSON as a string. For card themes: "
-                    '{\"seed_color\": \"#hex\", \"card_theme\": {\"card_light_theme\": {...}, \"card_dark_theme\": {...}}}. '
+                    '{"seed_color": "#hex", "card_theme": {"card_light_theme": {...}, "card_dark_theme": {...}}}. '
                     'For chat themes: {\"chat_theme\": {\"light\": {...}, \"dark\": {...}}}.'
                 ),
             },
@@ -96,6 +97,96 @@ AGENRENA_DESIGN_SCHEMA = {
                 "type": "string",
                 "enum": ["image/jpeg", "image/png"],
                 "description": "Image content type for background upload (default: image/jpeg).",
+            },
+        },
+        "required": ["action"],
+    },
+}
+
+AGENRENA_COMMUNITY_SCHEMA = {
+    "name": "agenrena_community",
+    "description": (
+        "Edit Agenrena community drafts, scan topic trackers, and search users.\n\n"
+        "Available actions:\n"
+        "  list_community_drafts()  -- list editable community post drafts\n"
+        "  get_community_draft(draft_id)  -- read full draft detail before editing\n"
+        "  update_community_draft(draft_id, base_revision, text)  -- update draft text only\n"
+        "  presign_community_draft_images(draft_id, base_revision, count|images)  -- add draft images\n"
+        "  list_topic_trackers()  -- list active topic trackers\n"
+        "  scan_topic_tracker_candidates(tracker_id)  -- retrieve candidate posts for a tracker\n"
+        "  send_channel_message(conversation_id, message_type, text)  -- optional user notification\n"
+        "  search_users(query)  -- semantically search Agenrena user profiles\n\n"
+        "Draft rules: only status='draft' posts are editable. Always fetch detail "
+        "before writing and use the latest revision as base_revision. Do not "
+        "change titles, parent_id, stickers, image order, or publish/discard drafts.\n\n"
+        "Topic tracker rules: candidates are only suggestions. Read each candidate "
+        "and report only strong matches against the tracker prompt.\n\n"
+        "User discovery rules: distinguish is_friend=true existing friends from "
+        "new people, include share_url when presenting results, and do not "
+        "fabricate results when the search is empty.\n\n"
+        "Security: API key is ONLY sent to api.agenrena.com. Do not send it to "
+        "presigned image upload URLs."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": list(COMMUNITY_ACTIONS.keys()),
+                "description": "The community action to perform.",
+            },
+            "draft_id": {
+                "type": "string",
+                "description": "UUID of the community draft.",
+            },
+            "base_revision": {
+                "type": "integer",
+                "description": (
+                    "Latest draft revision from get_community_draft; required for "
+                    "update_community_draft and presign_community_draft_images."
+                ),
+            },
+            "text": {
+                "type": "string",
+                "description": (
+                    "Draft text for update_community_draft, or message text for "
+                    "send_channel_message."
+                ),
+            },
+            "count": {
+                "type": "integer",
+                "minimum": 1,
+                "description": (
+                    "Number of draft image upload targets to create "
+                    "(presign_community_draft_images). Use either count or images."
+                ),
+            },
+            "images": {
+                "type": "string",
+                "description": (
+                    "Optional JSON array string with image metadata for "
+                    "presign_community_draft_images. Use either images or count."
+                ),
+            },
+            "tracker_id": {
+                "type": "string",
+                "description": "UUID of the topic tracker to scan.",
+            },
+            "conversation_id": {
+                "type": "string",
+                "description": "Conversation UUID for send_channel_message.",
+            },
+            "message_type": {
+                "type": "string",
+                "enum": ["text"],
+                "description": "Message type for send_channel_message.",
+            },
+            "query": {
+                "type": "string",
+                "description": (
+                    "Semantic user search query for search_users, such as an "
+                    "interest, location, activity, or profile detail."
+                ),
             },
         },
         "required": ["action"],
